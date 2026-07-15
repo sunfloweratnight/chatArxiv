@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { Paper } from './types';
 import { usePapers } from './hooks/usePapers';
+import { useTheme } from './hooks/useTheme';
 import TopBar from './components/TopBar';
 import Sidebar from './components/Sidebar';
 import Timeline from './components/Timeline';
@@ -11,8 +12,11 @@ export default function App() {
     categories,
     selected,
     papers,
+    searchQuery,
+    setSearchQuery,
     loading,
     loadingMore,
+    refreshing,
     error,
     hasMore,
     total,
@@ -27,6 +31,7 @@ export default function App() {
     refresh,
   } = usePapers();
 
+  const { dark, toggle: toggleTheme } = useTheme();
   const [detailPaper, setDetailPaper] = useState<Paper | null>(null);
 
   return (
@@ -35,8 +40,13 @@ export default function App() {
         total={total}
         cacheTotal={cacheTotal}
         lastUpdated={lastUpdated}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        refreshing={refreshing}
+        dark={dark}
         onRefresh={refresh}
         onToggleSidebar={toggleSidebar}
+        onToggleTheme={toggleTheme}
       />
 
       <div className="flex">
@@ -51,6 +61,11 @@ export default function App() {
         />
 
         <main className="flex-1 min-w-0">
+          {searchQuery && !loading && (
+            <div className="max-w-3xl mx-auto px-4 py-2 text-[12px] text-[var(--color-text-secondary)]">
+              {total} result{total !== 1 ? 's' : ''} for &ldquo;{searchQuery}&rdquo;
+            </div>
+          )}
           <Timeline
             papers={papers}
             loading={loading}

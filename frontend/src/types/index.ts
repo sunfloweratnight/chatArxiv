@@ -13,11 +13,8 @@ export interface Category {
   code: string;
   label: string;
   group: string;
-}
-
-export interface CategoryGroup {
-  name: string;
-  categories: Category[];
+  /** Paper count in backend cache (0 if cache not ready) */
+  count?: number;
 }
 
 export interface PapersResponse {
@@ -30,6 +27,12 @@ export interface PapersResponse {
   cache_total: number;
   /** ISO timestamp of when the cache was last refreshed from arXiv */
   last_updated: string | null;
+  query?: string;
+}
+
+export interface ChatResponse {
+  answer: string;
+  source: 'demo' | 'openai';
 }
 
 /** Maps arXiv category code prefixes to their group color accent */
@@ -60,30 +63,4 @@ export function getGroupColor(catCode: string): string {
   const prefix = catCode.split('.')[0];
   if (CATEGORY_GROUP_COLORS[prefix]) return CATEGORY_GROUP_COLORS[prefix];
   return '#6B7280';
-}
-
-export function getCategoryGroupName(catCode: string): string {
-  const prefix = catCode.split('.')[0];
-  const map: Record<string, string> = {
-    cs: 'Computer Science',
-    'astro-ph': 'Physics',
-    'cond-mat': 'Physics',
-    'gr-qc': 'Physics',
-    'hep-th': 'Physics',
-    'hep-ph': 'Physics',
-    'hep-ex': 'Physics',
-    'hep-lat': 'Physics',
-    'math-ph': 'Physics',
-    quant: 'Physics',
-    physics: 'Physics',
-    nucl: 'Physics',
-    math: 'Mathematics',
-    stat: 'Statistics',
-    'q-bio': 'Biology',
-    'q-fin': 'Finance',
-    econ: 'Economics',
-    eess: 'Engineering',
-    nlin: 'Nonlinear Sci',
-  };
-  return map[prefix] || map[catCode] || 'Other';
 }

@@ -1,70 +1,31 @@
-"""Async arXiv fetcher with pre-fetch cache — uses shared BaseFetcher."""
+"""Backend paper cache — pre-fetch and serve papers from memory."""
 
 import asyncio
 import logging
-import os
 import time
 from datetime import datetime, timezone
 from typing import List, Optional
 
-
-from tui.fetcher_base import BaseFetcher, Paper
+from core.categories import CategoryRepository
+from core.fetcher import ArxivFetcher
+from core.models import Paper
+from core.pagination import paginate
+from core.search import filter_papers
 
 logger = logging.getLogger("chatArxiv.fetcher")
 
 
-class PaperFetcher(BaseFetcher):
-    """Low-level arXiv API wrapper — fetches papers for given category codes."""
-
-    CONFIG_PATH = os.path.join(
-        os.path.dirname(os.path.abspath(__file__)),
-        "..",
-        "arxiv_categories.json",
-    )
-
-    async def fetch_papers(
-        self,
-        categories: List[str],
-        max_per_category: int = 50,
-    ) -> List[Paper]:
-        """Fetch papers for given categories concurrently, deduplicate, sort by date desc."""
-        tasks = [
-            asyncio.to_thread(self.fetch_category_sync, code, max_per_category)
-            for code in categories
-        ]
-        results = await asyncio.gather(*tasks, return_exceptions=True)
-
-        seen: set[str] = set()
-        papers: List[Paper] = []
-        for result in results:
-            if isinstance(result, Exception):
-                logger.warning(f"Category fetch failed: {result}")
-                continue
-            for p in result:
-                if p.short_id not in seen:
-                    seen.add(p.short_id)
-                    papers.append(p)
-
-        papers.sort(key=lambda p: p.published, reverse=True)
-        return papers
-
-
 class PaperCache:
-    """Pre-fetched paper cache.
-
-    On construction, fetches a large batch of papers from all configured
-    arXiv categories and stores them in memory, sorted by date descending.
-    API reads are instant — no live arXiv calls per request.
-
-    Cache can be refreshed manually or on a timer.
-    """
+    """Pre-fetched paper cache with background refresh support."""
 
     def __init__(
         self,
-        fetcher: PaperFetcher,
+        categories: CategoryRepository | None = None,
+        arxiv: ArxivFetcher | None = None,
         max_per_category: int = 200,
     ):
-        self._fetcher = fetcher
+        self._categories = categories or CategoryRepository()
+        self._arxiv = arxiv or ArxivFetcher()
         self._max_per_category = max_per_category
         self._papers: List[Paper] = []
         self._last_updated: Optional[datetime] = None
@@ -89,15 +50,18 @@ class PaperCache:
     def is_ready(self) -> bool:
         return self._ready.is_set()
 
-    async def wait_until_ready(self, timeout: float = 60.0):
-        """Block until the initial fetch completes."""
+    async def wait_until_ready(self, timeout: float = 60.0) -> None:
         await asyncio.wait_for(self._ready.wait(), timeout=timeout)
 
-    async def pre_fetch(self):
-        """Fetch all configured categories and populate the cache.
+    def get_category_counts(self) -> dict[str, int]:
+        """Count papers per arXiv category code (Information Expert)."""
+        counts: dict[str, int] = {}
+        for paper in self._papers:
+            for cat in paper.categories:
+                counts[cat] = counts.get(cat, 0) + 1
+        return counts
 
-        Called once on startup. Sets the ready event when done.
-        """
+    async def pre_fetch(self) -> None:
         if self._fetching:
             return
         self._fetching = True
@@ -105,28 +69,27 @@ class PaperCache:
         t0 = time.monotonic()
 
         try:
-            categories = self._fetcher.load_categories()
+            categories = self._categories.load()
             codes = [c["code"] for c in categories]
-            papers = await self._fetcher.fetch_papers(
-                categories=codes,
-                max_per_category=self._max_per_category,
+            self._papers = await self._arxiv.fetch_categories(
+                codes, max_per_category=self._max_per_category
             )
-            self._papers = papers
             self._last_updated = datetime.now(timezone.utc)
             elapsed = time.monotonic() - t0
             logger.info(
-                f"Cache populated: {len(papers)} papers across "
-                f"{len(codes)} categories in {elapsed:.1f}s"
+                "Cache populated: %d papers across %d categories in %.1fs",
+                len(self._papers),
+                len(codes),
+                elapsed,
             )
         except Exception as e:
-            logger.error(f"Pre-fetch failed: {e}")
+            logger.error("Pre-fetch failed: %s", e)
             raise
         finally:
             self._fetching = False
             self._ready.set()
 
     async def refresh(self) -> dict:
-        """Refresh the cache. Returns status info."""
         if self._fetching:
             return {"status": "skipped", "reason": "refresh already in progress"}
 
@@ -136,28 +99,28 @@ class PaperCache:
 
         try:
             old_total = self.total
-            categories = self._fetcher.load_categories()
+            categories = self._categories.load()
             codes = [c["code"] for c in categories]
-            papers = await self._fetcher.fetch_papers(
-                categories=codes,
-                max_per_category=self._max_per_category,
+            self._papers = await self._arxiv.fetch_categories(
+                codes, max_per_category=self._max_per_category
             )
-            self._papers = papers
             self._last_updated = datetime.now(timezone.utc)
             elapsed = time.monotonic() - t0
             logger.info(
-                f"Cache refreshed: {len(papers)} papers "
-                f"(was {old_total}) in {elapsed:.1f}s"
+                "Cache refreshed: %d papers (was %d) in %.1fs",
+                len(self._papers),
+                old_total,
+                elapsed,
             )
             return {
                 "status": "ok",
-                "total": len(papers),
+                "total": len(self._papers),
                 "previous_total": old_total,
                 "elapsed_seconds": round(elapsed, 1),
                 "last_updated": self.last_updated,
             }
         except Exception as e:
-            logger.error(f"Cache refresh failed: {e}")
+            logger.error("Cache refresh failed: %s", e)
             return {"status": "error", "reason": str(e)}
         finally:
             self._fetching = False
@@ -167,33 +130,20 @@ class PaperCache:
         categories: Optional[List[str]] = None,
         page: int = 1,
         page_size: int = 20,
+        query: Optional[str] = None,
     ) -> dict:
-        """Return a paginated slice of cached papers, optionally filtered by category.
-
-        Returns a dict compatible with the /api/papers response shape,
-        plus cache metadata.
-        """
-        # Filter by category if requested
-        if categories:
-            cat_set = set(categories)
-            papers = [
-                p for p in self._papers
-                if any(c in cat_set for c in p.categories)
-            ]
-        else:
-            papers = self._papers
-
-        total = len(papers)
-        start = (page - 1) * page_size
-        end = start + page_size
-        page_papers = papers[start:end]
-
+        filtered = filter_papers(self._papers, query=query, categories=categories)
+        result = paginate(filtered, page=page, page_size=page_size)
         return {
-            "papers": [p.to_dict() for p in page_papers],
-            "total": total,
-            "page": page,
-            "page_size": page_size,
-            "has_more": end < total,
+            "papers": [p.to_dict() for p in result["items"]],
+            "total": result["total"],
+            "page": result["page"],
+            "page_size": result["page_size"],
+            "has_more": result["has_more"],
             "cache_total": self.total,
             "last_updated": self.last_updated,
+            "query": query or "",
         }
+
+    def find_by_short_id(self, short_id: str) -> Optional[Paper]:
+        return next((p for p in self._papers if p.short_id == short_id), None)

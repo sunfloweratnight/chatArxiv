@@ -1,5 +1,5 @@
 import type { Category } from '../types';
-import { getGroupColor, getCategoryGroupName } from '../types';
+import { getGroupColor } from '../types';
 
 interface SidebarProps {
   categories: Category[];
@@ -20,10 +20,10 @@ export default function Sidebar({
   onToggleGroup,
   onToggleCollapse,
 }: SidebarProps) {
-  // Group categories
+  // Group categories using the configured group field from the API
   const groups: Record<string, Category[]> = {};
   for (const cat of categories) {
-    const group = getCategoryGroupName(cat.code);
+    const group = cat.group || 'Other';
     if (!groups[group]) groups[group] = [];
     groups[group].push(cat);
   }

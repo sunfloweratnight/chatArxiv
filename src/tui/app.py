@@ -6,6 +6,7 @@ from textual.containers import VerticalScroll
 from textual.screen import Screen
 from textual.widgets import Static, Header, Footer, ListView, LoadingIndicator
 
+from core.formatting import format_iso_date
 from tui.fetcher import PaperFetcher, Paper
 from tui.paper_card import PaperCard, NoResultsCard
 
@@ -37,31 +38,46 @@ class FeedScreen(Screen):
 
         self.run_worker(self._load_papers(), exclusive=True)
 
+    async def _append_page(self, list_view: ListView) -> bool:
+        """Append the next page of cards. Returns True if more pages remain."""
+        page, has_more = self.fetcher.get_page()
+        if not page:
+            return False
+
+        start_idx = len(list_view)
+        cards = [
+            PaperCard(paper, i)
+            for i, paper in enumerate(page, start=start_idx + 1)
+        ]
+        await list_view.extend(cards)
+        return has_more
+
     async def _load_papers(self) -> None:
-        """Fetch papers from arXiv and populate the list."""
+        """Fetch papers from arXiv and populate the first page."""
         self._loading = True
         loading = self.query_one("#loading", LoadingIndicator)
         loading.display = True
         list_view = self.query_one("#paper-list", ListView)
 
         try:
-            papers = await self.fetcher.fetch_all()
+            await self.fetcher.fetch_all()
             loading.display = False
 
-            if not papers:
+            if self.fetcher.total_count == 0:
                 await list_view.append(NoResultsCard())
-                self._paper_count = 0
                 self._page_loaded = False
                 self.sub_title = "No papers found — press r to retry"
                 return
 
-            cards = [PaperCard(paper, i) for i, paper in enumerate(papers, 1)]
-            await list_view.extend(cards)
-
+            has_more = await self._append_page(list_view)
             self._page_loaded = True
             labels = [c["label"] for c in self.fetcher.categories]
-            self.sub_title = f"{' · '.join(labels)} — {len(papers)} papers"
+            self.sub_title = (
+                f"{' · '.join(labels)} — {self.fetcher.total_count} papers"
+            )
             list_view.focus()
+            if not has_more:
+                self._page_loaded = False
         except Exception as e:
             loading.display = False
             self.notify(f"Failed to load papers: {e}", severity="error")
@@ -82,16 +98,9 @@ class FeedScreen(Screen):
         if self._loading or not self._page_loaded:
             return
 
-        page, has_more = self.fetcher.get_page()
-        if not page:
-            return
-
         self._loading = True
         list_view = self.query_one("#paper-list", ListView)
-        start_idx = len(list_view)
-        cards = [PaperCard(paper, i) for i, paper in enumerate(page, start=start_idx + 1)]
-        await list_view.extend(cards)
-
+        has_more = await self._append_page(list_view)
         self._loading = False
         self._page_loaded = has_more
 
@@ -135,7 +144,7 @@ class DetailScreen(Screen):
                 id="detail-authors",
             ),
             Static(
-                f"Submitted:   {self._format_date(self.paper.published)}",
+                f"Submitted:   {format_iso_date(self.paper.published)}",
                 id="detail-date",
             ),
             Static(
@@ -166,18 +175,6 @@ class DetailScreen(Screen):
             short_title = short_title[:47] + "..."
         self.sub_title = short_title
         self.query_one("#detail-body").focus()
-
-    @staticmethod
-    def _format_date(iso_date: str) -> str:
-        if not iso_date:
-            return "?"
-        try:
-            from datetime import datetime
-            dt = datetime.fromisoformat(iso_date)
-            return dt.strftime("%Y-%m-%d")
-        except (ValueError, TypeError):
-            return iso_date[:10] if len(iso_date) >= 10 else iso_date
-
 
 class ArxivTUI(App):
     """Main Textual app for browsing arXiv papers in a Twitter-like feed."""

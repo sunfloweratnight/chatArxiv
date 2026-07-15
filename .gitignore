@@ -1,11 +1,14 @@
 # Dependencies
 node_modules/
+frontend/node_modules/
 .pnp/
 .pnp.js
 
 # Build output
 dist/
 build/
+frontend/dist/
+*.egg-info/
 
 # Python
 __pycache__/
@@ -17,10 +20,10 @@ __pycache__/
 venv/
 venv
 
-# Environment
+# Environment & secrets
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
 
 # IDE
 .idea/
@@ -29,12 +32,10 @@ venv
 *.swo
 *~
 
-# Testing
+# Testing & linting
 .pytest_cache/
 .coverage
 htmlcov/
-
-# Linting
 .ruff_cache/
 .eslintcache
 
@@ -42,6 +43,13 @@ htmlcov/
 .DS_Store
 Thumbs.db
 
+# Logs
+*.log
+npm-debug.log*
+
 # Project-specific
 *.pdf
 .deepseek/
+
+# Cursor / local tooling (optional local state)
+.cursor/

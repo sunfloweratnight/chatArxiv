@@ -1,11 +1,10 @@
 """Compact paper card widget for the feed list."""
 
-from datetime import datetime
-
 from textual.app import ComposeResult
 from textual.containers import Vertical
 from textual.widgets import Static, ListItem
 
+from core.formatting import format_iso_date
 from tui.fetcher import Paper
 
 
@@ -35,7 +34,7 @@ class PaperCard(ListItem):
         if len(authors) > 50:
             authors = authors[:47] + "..."
 
-        date_str = self._format_date(self.paper.published)
+        date_str = format_iso_date(self.paper.published)
         cats_str = " · ".join(self.paper.categories[:3])
 
         summary = self.paper.summary
@@ -48,14 +47,3 @@ class PaperCard(ListItem):
             Static(summary, id="card-summary"),
             id="paper-card",
         )
-
-    @staticmethod
-    def _format_date(iso_date: str) -> str:
-        """Format ISO date string to a readable short form."""
-        if not iso_date:
-            return "?"
-        try:
-            dt = datetime.fromisoformat(iso_date)
-            return dt.strftime("%Y-%m-%d")
-        except (ValueError, TypeError):
-            return iso_date[:10] if len(iso_date) >= 10 else iso_date

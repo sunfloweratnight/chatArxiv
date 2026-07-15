@@ -1,20 +1,11 @@
 import type { Paper } from '../types';
 import { getGroupColor } from '../types';
+import { formatDate } from '../utils/formatDate';
 
 interface PaperCardProps {
   paper: Paper;
   index: number;
   onSelect: (paper: Paper) => void;
-}
-
-function formatDate(iso: string): string {
-  if (!iso) return '?';
-  try {
-    const d = new Date(iso);
-    return d.toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
-  } catch {
-    return iso.slice(0, 10);
-  }
 }
 
 export default function PaperCard({ paper, index, onSelect }: PaperCardProps) {

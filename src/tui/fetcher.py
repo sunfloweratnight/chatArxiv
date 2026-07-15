@@ -1,73 +1,47 @@
-"""Async wrapper around the arxiv library for fetching papers by category."""
+"""TUI paper fetcher with client-side pagination."""
 
-import asyncio
+from pathlib import Path
 from typing import List, Tuple
 
-from tui.fetcher_base import BaseFetcher, Paper
+from core.categories import CategoryRepository
+from core.fetcher import ArxivFetcher
+from core.models import Paper
+from core.pagination import Paginator
+
+__all__ = ["Paper", "PaperFetcher"]
 
 
-class PaperFetcher(BaseFetcher):
-    """Fetches papers from arXiv by category, with async wrapping and pagination.
+class PaperFetcher:
+    """Fetches papers from arXiv and paginates them for the TUI feed."""
 
-    Extends BaseFetcher with async concurrent fetching across all configured
-    categories and client-side pagination (PAGE_SIZE chunks).
-    """
-
-    CONFIG_PATH = "arxiv_categories.json"
     DEFAULT_MAX_RESULTS = 50
     PAGE_SIZE = 20
 
-    def __init__(self):
+    def __init__(self, config_path: Path | None = None) -> None:
+        self._categories = CategoryRepository(config_path)
+        self._arxiv = ArxivFetcher()
+        self._paginator = Paginator(page_size=self.PAGE_SIZE)
         self.categories: List[dict] = []
-        self._papers: List[Paper] = []
-        self._offset: int = 0
 
     def load_categories(self) -> List[dict]:
-        """Load categories from config file, falling back to defaults."""
-        self.categories = super().load_categories()
+        self.categories = self._categories.load()
         return self.categories
 
     async def fetch_all(self, max_per_category: int = DEFAULT_MAX_RESULTS) -> List[Paper]:
-        """Fetch papers from all configured categories concurrently."""
-        self._papers = []
-        self._offset = 0
-
-        tasks = [
-            asyncio.to_thread(
-                self.fetch_category_sync,
-                cat["code"],
-                max_per_category,
-            )
-            for cat in self.categories
-        ]
-        results = await asyncio.gather(*tasks, return_exceptions=True)
-
-        seen_ids = set()
-        all_papers: List[Paper] = []
-        for result in results:
-            if isinstance(result, Exception):
-                continue  # skip categories that failed
-            for paper in result:
-                if paper.short_id not in seen_ids:
-                    seen_ids.add(paper.short_id)
-                    all_papers.append(paper)
-
-        all_papers.sort(key=lambda p: p.published, reverse=True)
-        self._papers = all_papers
-        return all_papers
+        """Fetch papers from all configured categories."""
+        if not self.categories:
+            self.load_categories()
+        codes = [c["code"] for c in self.categories]
+        papers = await self._arxiv.fetch_categories(codes, max_per_category)
+        self._paginator.reset(papers)
+        return papers
 
     def get_page(self) -> Tuple[List[Paper], bool]:
-        """Return the next page of papers and whether more are available."""
-        start = self._offset
-        end = min(start + self.PAGE_SIZE, len(self._papers))
-        self._offset = end
-        has_more = end < len(self._papers)
-        return self._papers[start:end], has_more
+        return self._paginator.next_page()
 
     def reset_offset(self) -> None:
-        """Reset pagination to the beginning."""
-        self._offset = 0
+        self._paginator.rewind()
 
     @property
     def total_count(self) -> int:
-        return len(self._papers)
+        return self._paginator.total

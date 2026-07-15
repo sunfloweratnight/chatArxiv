@@ -14,6 +14,8 @@ fi
 echo "Using: $PY"
 
 echo "=== 1/5 py_compile (syntax) ==="
+$PY -m py_compile src/core/models.py && echo "  OK"
+$PY -m py_compile src/core/fetcher.py && echo "  OK"
 $PY -m py_compile src/tui/app.py && echo "  OK"
 $PY -m py_compile src/tui/fetcher.py && echo "  OK"
 $PY -m py_compile src/tui/paper_card.py && echo "  OK"

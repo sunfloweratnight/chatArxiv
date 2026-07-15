@@ -1,8 +1,9 @@
 """Unit tests for the fetcher module."""
 
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
-from tui.fetcher import Paper, PaperFetcher
+from core.models import Paper
+from tui.fetcher import PaperFetcher
 
 
 class TestPaper:
@@ -71,19 +72,16 @@ class TestPaperFetcher:
 
     def test_load_categories_defaults(self):
         """Should return default categories when no config file exists."""
-        fetcher = PaperFetcher()
-        # Force missing config
-        with patch.object(PaperFetcher, "CONFIG_PATH", "/nonexistent/path.json"):
-            categories = fetcher.load_categories()
+        fetcher = PaperFetcher(config_path=__import__("pathlib").Path("/nonexistent/path.json"))
+        categories = fetcher.load_categories()
 
         assert len(categories) > 0
         assert all("code" in c and "label" in c for c in categories)
 
     def test_load_categories_from_file(self, temp_config_file):
         """Should load categories from a valid config file."""
-        fetcher = PaperFetcher()
-        with patch.object(PaperFetcher, "CONFIG_PATH", str(temp_config_file)):
-            categories = fetcher.load_categories()
+        fetcher = PaperFetcher(config_path=temp_config_file)
+        categories = fetcher.load_categories()
 
         assert len(categories) == 2
         assert categories[0]["code"] == "cs.AI"
@@ -91,17 +89,15 @@ class TestPaperFetcher:
 
     def test_load_categories_broken_file(self, temp_broken_config_file):
         """Should fall back to defaults on invalid JSON."""
-        fetcher = PaperFetcher()
-        with patch.object(PaperFetcher, "CONFIG_PATH", str(temp_broken_config_file)):
-            categories = fetcher.load_categories()
+        fetcher = PaperFetcher(config_path=temp_broken_config_file)
+        categories = fetcher.load_categories()
 
-        # Should fall back to defaults
         assert len(categories) > 0
 
     def test_get_page(self):
         """get_page should return chunks of PAGE_SIZE."""
         fetcher = PaperFetcher()
-        fetcher._papers = [MagicMock() for _ in range(45)]  # 45 papers
+        fetcher._paginator.reset([MagicMock() for _ in range(45)])
 
         page1, has_more1 = fetcher.get_page()
         assert len(page1) == 20
@@ -115,7 +111,6 @@ class TestPaperFetcher:
         assert len(page3) == 5
         assert has_more3 is False
 
-        # No more pages
         page4, has_more4 = fetcher.get_page()
         assert len(page4) == 0
         assert has_more4 is False
@@ -123,21 +118,23 @@ class TestPaperFetcher:
     def test_reset_offset(self):
         """reset_offset should restart pagination."""
         fetcher = PaperFetcher()
-        fetcher._papers = [MagicMock() for _ in range(30)]
+        fetcher._paginator.reset([MagicMock() for _ in range(30)])
 
-        fetcher.get_page()  # first 20
+        fetcher.get_page()
         fetcher.reset_offset()
         page, has_more = fetcher.get_page()
-        assert len(page) == 20  # back to first page
+        assert len(page) == 20
 
     def test_total_count(self):
         """total_count property should return paper count."""
         fetcher = PaperFetcher()
-        fetcher._papers = [MagicMock() for _ in range(7)]
+        fetcher._paginator.reset([MagicMock() for _ in range(7)])
         assert fetcher.total_count == 7
 
     def test_deduplication(self):
         """Papers with duplicate short_ids should be deduplicated."""
+        from core.fetcher import dedupe_and_sort
+
         p1 = Paper(
             title="Paper 1",
             authors=["A"],
@@ -156,17 +153,9 @@ class TestPaperFetcher:
             categories=["cs.CL"],
             pdf_url="",
             arxiv_id="id2",
-            short_id="dup",  # same short_id
+            short_id="dup",
         )
 
-        # Simulate what fetch_all does with duplicates
-        all_papers = [p1, p2]
-        seen_ids = set()
-        deduped = []
-        for paper in all_papers:
-            if paper.short_id not in seen_ids:
-                seen_ids.add(paper.short_id)
-                deduped.append(paper)
-
+        deduped = dedupe_and_sort([p1, p2])
         assert len(deduped) == 1
         assert deduped[0].title == "Paper 1"

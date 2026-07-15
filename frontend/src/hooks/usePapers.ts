@@ -1,6 +1,6 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import type { Paper, Category, PapersResponse } from '../types';
-import { fetchCategories, fetchPapers } from '../api/arxiv';
+import { fetchCategories, fetchPapers, refreshCache } from '../api/arxiv';
 
 const PAGE_SIZE = 20;
 const STORAGE_KEY_CATS = 'chatArxiv_selectedCategories';
@@ -38,8 +38,11 @@ export function usePapers() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [papers, setPapers] = useState<Paper[]>([]);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
   const [total, setTotal] = useState(0);
@@ -50,7 +53,12 @@ export function usePapers() {
   const pageRef = useRef(1);
   const fetchingRef = useRef(false);
 
-  // Load categories on mount
+  // Debounce search input
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(searchQuery), 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
   useEffect(() => {
     fetchCategories()
       .then((cats) => {
@@ -66,9 +74,11 @@ export function usePapers() {
       .catch(() => setError('Failed to load categories'));
   }, []);
 
-  // Fetch papers when selection changes — stable reference via ref to avoid effect loops
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
+
+  const queryRef = useRef(debouncedQuery);
+  queryRef.current = debouncedQuery;
 
   const loadPapers = useCallback(async (page: number, append: boolean) => {
     const codes = Array.from(selectedRef.current);
@@ -80,7 +90,12 @@ export function usePapers() {
     setError(null);
 
     try {
-      const res: PapersResponse = await fetchPapers(codes, page, PAGE_SIZE);
+      const res: PapersResponse = await fetchPapers(
+        codes,
+        page,
+        PAGE_SIZE,
+        queryRef.current,
+      );
       setPapers((prev) => (append ? [...prev, ...res.papers] : res.papers));
       setTotal(res.total);
       setHasMore(res.has_more);
@@ -94,19 +109,17 @@ export function usePapers() {
       setLoadingMore(false);
       fetchingRef.current = false;
     }
-  }, []);  // stable — reads selected from ref
+  }, []);
 
-  // Reload from page 1 when selection changes
   useEffect(() => {
     if (selected.size > 0) {
       loadPapers(1, false);
     } else {
-      // Clear papers when all categories are deselected
       setPapers([]);
       setTotal(0);
       setHasMore(false);
     }
-  }, [selected, loadPapers]);
+  }, [selected, debouncedQuery, loadPapers]);
 
   const loadMore = useCallback(() => {
     if (hasMore && !fetchingRef.current && !loading) {
@@ -151,24 +164,40 @@ export function usePapers() {
     });
   }, []);
 
-  const refresh = useCallback(() => {
-    loadPapers(1, false);
+  const refresh = useCallback(async () => {
+    setRefreshing(true);
+    setError(null);
+    try {
+      await refreshCache();
+      const cats = await fetchCategories();
+      setCategories(cats);
+      await loadPapers(1, false);
+    } catch {
+      setError('Failed to refresh from arXiv');
+    } finally {
+      setRefreshing(false);
+    }
   }, [loadPapers]);
 
-  // Compute per-category paper counts from loaded papers
-  const stats: Record<string, number> = {};
-  for (const p of papers) {
-    for (const cat of p.categories) {
-      stats[cat] = (stats[cat] || 0) + 1;
+  const stats = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const cat of categories) {
+      if (cat.count !== undefined && cat.count > 0) {
+        counts[cat.code] = cat.count;
+      }
     }
-  }
+    return counts;
+  }, [categories]);
 
   return {
     categories,
     selected,
     papers,
+    searchQuery,
+    setSearchQuery,
     loading,
     loadingMore,
+    refreshing,
     error,
     hasMore,
     total,
