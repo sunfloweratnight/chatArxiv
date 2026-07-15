@@ -48,6 +48,7 @@ export function usePapers() {
   const [total, setTotal] = useState(0);
   const [cacheTotal, setCacheTotal] = useState(0);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
+  const [liveFetching, setLiveFetching] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(() => loadSidebarState());
 
   const pageRef = useRef(1);
@@ -67,8 +68,7 @@ export function usePapers() {
         if (saved.size > 0) {
           setSelected(saved);
         } else if (cats.length > 0) {
-          const csCodes = cats.filter((c) => c.group === 'Computer Science').map((c) => c.code);
-          setSelected(new Set(csCodes.length > 0 ? csCodes : cats.map((c) => c.code)));
+          setSelected(new Set(cats.map((c) => c.code)));
         }
       })
       .catch(() => setError('Failed to load categories'));
@@ -101,7 +101,16 @@ export function usePapers() {
       setHasMore(res.has_more);
       setCacheTotal(res.cache_total);
       setLastUpdated(res.last_updated);
+      setLiveFetching(Boolean(res.live_fetching));
       pageRef.current = page;
+
+      // Live fetch may return empty page while loading — retry next page
+      if (append && res.papers.length === 0 && res.has_more && !res.live_fetching) {
+        fetchingRef.current = false;
+        setLoadingMore(false);
+        loadPapers(page + 1, true);
+        return;
+      }
     } catch {
       setError('Failed to load papers. Is the backend running?');
     } finally {
@@ -122,10 +131,10 @@ export function usePapers() {
   }, [selected, debouncedQuery, loadPapers]);
 
   const loadMore = useCallback(() => {
-    if (hasMore && !fetchingRef.current && !loading) {
+    if (hasMore && !fetchingRef.current && !loading && !loadingMore) {
       loadPapers(pageRef.current + 1, true);
     }
-  }, [hasMore, loading, loadPapers]);
+  }, [hasMore, loading, loadingMore, loadPapers]);
 
   const toggleCategory = useCallback((code: string) => {
     setSelected((prev) => {
@@ -197,6 +206,7 @@ export function usePapers() {
     setSearchQuery,
     loading,
     loadingMore,
+    liveFetching,
     refreshing,
     error,
     hasMore,

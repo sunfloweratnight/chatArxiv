@@ -35,6 +35,13 @@
   --color-skeleton: #1f1f23;
 }
 
+html,
+body,
+#root {
+  height: 100%;
+  overflow: hidden;
+}
+
 body {
   margin: 0;
   background-color: var(--color-feed-bg);

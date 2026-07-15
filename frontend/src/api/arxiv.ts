@@ -1,4 +1,4 @@
-import type { Category, PapersResponse, ChatResponse } from '../types';
+import type { Category, PapersResponse, ChatResponse, Eli5Response } from '../types';
 
 const API_BASE = '/api';
 
@@ -41,5 +41,11 @@ export async function askAboutPaper(shortId: string, question: string): Promise<
     body: JSON.stringify({ short_id: shortId, question }),
   });
   if (!res.ok) throw new Error(`Chat request failed: ${res.status}`);
+  return res.json();
+}
+
+export async function fetchEli5(shortId: string): Promise<Eli5Response> {
+  const res = await fetch(`${API_BASE}/eli5/${shortId}`);
+  if (!res.ok) throw new Error(`ELI5 request failed: ${res.status}`);
   return res.json();
 }

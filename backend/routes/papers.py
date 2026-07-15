@@ -31,7 +31,7 @@ def create_papers_router(
     ):
         cat_list = [c.strip() for c in cats.split(",") if c.strip()] or None
         search = q.strip() or None
-        return cache.get_papers(
+        return await cache.get_papers(
             categories=cat_list,
             page=page,
             page_size=page_size,
@@ -48,6 +48,7 @@ def create_papers_router(
             "total": cache.total,
             "last_updated": cache.last_updated,
             "ready": cache.is_ready,
+            "live_fetching": cache.live_fetching,
             "category_counts": cache.get_category_counts(),
         }
 

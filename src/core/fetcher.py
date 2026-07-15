@@ -2,13 +2,16 @@
 
 import asyncio
 import logging
-from typing import List
+from datetime import datetime
+from typing import List, Optional
 
 import arxiv
 
 from core.models import Paper
 
 logger = logging.getLogger(__name__)
+
+ARXIV_DELAY_SECONDS = 3.0
 
 
 def dedupe_and_sort(papers: List[Paper]) -> List[Paper]:
@@ -23,14 +26,44 @@ def dedupe_and_sort(papers: List[Paper]) -> List[Paper]:
     return unique
 
 
+def merge_papers(existing: List[Paper], new: List[Paper]) -> List[Paper]:
+    """Merge two paper lists, dedupe by short_id, sort by date desc."""
+    return dedupe_and_sort(existing + new)
+
+
+def _iso_to_arxiv_date(iso: str) -> str:
+    """Convert ISO datetime to arXiv submittedDate token YYYYMMDD."""
+    if not iso:
+        return "19910101"
+    try:
+        dt = datetime.fromisoformat(iso.replace("Z", "+00:00"))
+        return dt.strftime("%Y%m%d")
+    except ValueError:
+        return iso[:10].replace("-", "")
+
+
 class ArxivFetcher:
     """Low-level arXiv API wrapper — one responsibility: fetch papers."""
 
-    def fetch_category_sync(self, category: str, max_results: int) -> List[Paper]:
+    def __init__(self, delay_seconds: float = ARXIV_DELAY_SECONDS):
+        self._delay = delay_seconds
+
+    def fetch_category_sync(
+        self,
+        category: str,
+        max_results: int,
+        before_iso: Optional[str] = None,
+    ) -> List[Paper]:
         """Synchronous fetch for a single arXiv category."""
-        client = arxiv.Client()
+        if before_iso:
+            before = _iso_to_arxiv_date(before_iso)
+            query = f"cat:{category} AND submittedDate:[19910101 TO {before}0000]"
+        else:
+            query = f"cat:{category}"
+
+        client = arxiv.Client(page_size=100, delay_seconds=self._delay, num_retries=3)
         search = arxiv.Search(
-            query=f"cat:{category}",
+            query=query,
             max_results=max_results,
             sort_by=arxiv.SortCriterion.SubmittedDate,
             sort_order=arxiv.SortOrder.Descending,
@@ -57,3 +90,35 @@ class ArxivFetcher:
             papers.extend(result)
 
         return dedupe_and_sort(papers)
+
+    async def fetch_older_batch(
+        self,
+        category_codes: List[str],
+        oldest_by_category: dict[str, str],
+        batch_per_category: int = 30,
+        known_ids: Optional[set[str]] = None,
+    ) -> List[Paper]:
+        """Fetch older papers per category sequentially (arXiv rate limits)."""
+        known = known_ids or set()
+        collected: List[Paper] = []
+
+        for code in category_codes:
+            before = oldest_by_category.get(code)
+            if not before:
+                continue
+            try:
+                batch = await asyncio.to_thread(
+                    self.fetch_category_sync,
+                    code,
+                    batch_per_category,
+                    before,
+                )
+                for paper in batch:
+                    if paper.short_id not in known:
+                        collected.append(paper)
+                        known.add(paper.short_id)
+            except Exception as e:
+                logger.warning("Older fetch failed for %s: %s", code, e)
+            await asyncio.sleep(self._delay)
+
+        return collected

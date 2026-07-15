@@ -16,6 +16,7 @@ export default function App() {
     setSearchQuery,
     loading,
     loadingMore,
+    liveFetching,
     refreshing,
     error,
     hasMore,
@@ -35,7 +36,7 @@ export default function App() {
   const [detailPaper, setDetailPaper] = useState<Paper | null>(null);
 
   return (
-    <div className="min-h-screen bg-[var(--color-feed-bg)]">
+    <div className="h-screen flex flex-col overflow-hidden bg-[var(--color-feed-bg)]">
       <TopBar
         total={total}
         cacheTotal={cacheTotal}
@@ -49,7 +50,7 @@ export default function App() {
         onToggleTheme={toggleTheme}
       />
 
-      <div className="flex">
+      <div className="flex flex-1 min-h-0">
         <Sidebar
           categories={categories}
           selected={selected}
@@ -60,7 +61,7 @@ export default function App() {
           onToggleCollapse={toggleSidebar}
         />
 
-        <main className="flex-1 min-w-0">
+        <main className="flex-1 min-w-0 overflow-y-auto overscroll-contain">
           {searchQuery && !loading && (
             <div className="max-w-3xl mx-auto px-4 py-2 text-[12px] text-[var(--color-text-secondary)]">
               {total} result{total !== 1 ? 's' : ''} for &ldquo;{searchQuery}&rdquo;
@@ -70,6 +71,7 @@ export default function App() {
             papers={papers}
             loading={loading}
             loadingMore={loadingMore}
+            liveFetching={liveFetching}
             hasMore={hasMore}
             error={error}
             onLoadMore={loadMore}

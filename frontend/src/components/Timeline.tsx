@@ -8,6 +8,7 @@ interface TimelineProps {
   papers: Paper[];
   loading: boolean;
   loadingMore: boolean;
+  liveFetching: boolean;
   hasMore: boolean;
   error: string | null;
   onLoadMore: () => void;
@@ -19,6 +20,7 @@ export default function Timeline({
   papers,
   loading,
   loadingMore,
+  liveFetching,
   hasMore,
   error,
   onLoadMore,
@@ -94,8 +96,13 @@ export default function Timeline({
 
       {/* Loading more indicator */}
       {loadingMore && (
+        <div className="py-4 text-center text-[12px] text-[var(--color-text-secondary)]">
+          {liveFetching ? 'Fetching older papers from arXiv...' : 'Loading more...'}
+        </div>
+      )}
+      {loadingMore && (
         <div>
-          {Array.from({ length: 3 }).map((_, i) => (
+          {Array.from({ length: liveFetching ? 1 : 3 }).map((_, i) => (
             <SkeletonCard key={`more-${i}`} />
           ))}
         </div>

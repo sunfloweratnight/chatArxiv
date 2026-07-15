@@ -23,16 +23,22 @@ export interface PapersResponse {
   page: number;
   page_size: number;
   has_more: boolean;
-  /** Total papers across all categories in the cache (before filtering) */
   cache_total: number;
-  /** ISO timestamp of when the cache was last refreshed from arXiv */
   last_updated: string | null;
   query?: string;
+  live_fetching?: boolean;
+  live_added?: number;
 }
 
 export interface ChatResponse {
   answer: string;
-  source: 'demo' | 'openai';
+  source: string;
+}
+
+export interface Eli5Response {
+  short_id: string;
+  eli5: string;
+  source: string;
 }
 
 /** Maps arXiv category code prefixes to their group color accent */
