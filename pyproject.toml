@@ -1,0 +1,50 @@
+[project]
+name = "arxiv-tui"
+version = "0.1.0"
+description = "Terminal-based arXiv paper browser with a Twitter-like timeline interface"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [
+    { name = "arXiv TUI Contributors" }
+]
+keywords = ["arxiv", "tui", "terminal", "textual", "papers"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering",
+    "Topic :: Terminals",
+]
+
+dependencies = [
+    "arxiv>=3.0.0",
+    "textual>=1.0.0",
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "httpx>=0.28.0",
+]
+
+[project.scripts]
+arxiv-tui = "tui.app:main"
+arxiv-timeline = "tui.app:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/tui"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.8",
+]
